@@ -41,19 +41,29 @@ function chapter(c) {
 
 let api;
 const loadApi = () => api ||= new Promise(r => { window.onYouTubeIframeAPIReady = r; const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.append(s); });
-let playing;
+let playing, timer;
 function wire(el, c) {
   if (c.out) return;
   let p, ready, rate = 1;
-  const again = () => { if (playing && playing !== p) playing.pauseVideo?.(); playing = p; p.loadVideoById({videoId: c.yt, startSeconds: c.start, endSeconds: c.end || undefined}); };
+  const claim = () => {
+    if (playing && playing !== p) { try { playing.pauseVideo(); } catch {} }
+    playing = p; clearInterval(timer);
+    timer = setInterval(() => {
+      if (!el.isConnected) return clearInterval(timer);
+      if (c.end && p.getPlayerState() === 1 && p.getCurrentTime() >= c.end) { p.pauseVideo(); p.seekTo(c.start, true); }
+    }, 100);
+  };
+  const again = () => { claim(); p.seekTo(c.start, true); p.playVideo(); };
   const start = () => ready ||= loadApi().then(() => new Promise(done => {
     const d = document.createElement('div'); el.querySelector('.screen').replaceChildren(d);
-    p = new YT.Player(d, {videoId: c.yt, playerVars: {start: Math.floor(c.start), end: c.end ? Math.ceil(c.end) : undefined, playsinline: 1, rel: 0, autoplay: 1},
-      events: {onReady: () => { again(); done(); }, onStateChange: e => { if (e.data === 1) p.setPlaybackRate(rate); if (e.data === 0) { p.seekTo(c.start, true); p.pauseVideo(); } }, onError: () => { el.querySelector('.ctl a').textContent = 'Watch on YouTube'; done(); }}});
+    p = new YT.Player(d, {videoId: c.yt, playerVars: {start: Math.floor(c.start), playsinline: 1, rel: 0, autoplay: 1},
+      events: {onReady: () => { p.playVideo(); done(); },
+        onStateChange: e => { if (e.data === 1) { if (playing !== p) claim(); p.setPlaybackRate(rate); } },
+        onError: () => { el.querySelector('.ctl a').textContent = 'Watch on YouTube'; done(); }}});
   }));
-  el.querySelector('.screen button').onclick = start;
+  el.querySelector('.play').onclick = start;
   el.querySelector('[data-a=again]').onclick = () => ready ? ready.then(again) : start();
-  el.querySelector('[data-a=slow]').onclick = e => { rate = rate === 1 ? .5 : 1; e.target.setAttribute('aria-pressed', rate !== 1); ready ? p?.setPlaybackRate?.(rate) : start(); };
+  el.querySelector('[data-a=slow]').onclick = e => { rate = rate === 1 ? .5 : 1; e.target.setAttribute('aria-pressed', rate !== 1); ready ? ready.then(() => p.setPlaybackRate(rate)) : start(); };
 }
 
 function route() { const c = B.find(x => '#' + x.id === location.hash); c ? chapter(c) : contents(); scrollTo(0, 0); }
